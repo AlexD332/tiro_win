@@ -1,6 +1,6 @@
 # Tiro
 
-A tray app for Fedora KDE Plasma that records online meetings as two Tracks (You: your microphone; Others: whatever plays through your speakers), transcribes them live, through OpenRouter or locally on your GPU, and summarizes them afterwards. An Android app records in-person Meetings from a phone on the table, transcribing them through OpenRouter.
+A tray app for Fedora KDE Plasma and [Windows](#windows) that records online meetings as two Tracks (You: your microphone; Others: whatever plays through your speakers), transcribes them live, through OpenRouter or locally on your GPU, and summarizes them afterwards. An Android app records in-person Meetings from a phone on the table, transcribing them through OpenRouter.
 
 ## Install
 
@@ -63,6 +63,34 @@ sudo dnf remove tiro
 ```
 
 This removes the program but keeps your data. To remove that too, delete `~/.config/tiro` (settings and API key), `~/.local/share/tiro` (Meetings) and `~/.config/autostart/tiro.desktop`.
+
+## Windows
+
+Tiro runs on Windows 10 (version 2004 or later) and Windows 11, x64. The Windows version is new and has not yet been tried on a Windows PC.
+
+### Install
+
+Run the **Windows** workflow (GitHub → Actions → Windows → Run workflow), download the `tiro-windows-installer` artifact from the finished run, unzip it and run the `.exe`. It installs for your user only and needs no administrator. The installer is not signed, so SmartScreen warns about it: choose **More info → Run anyway**.
+
+### Build from source
+
+On Windows you need [Node.js](https://nodejs.org) 22.18 or later, [Rust](https://rustup.rs) (the MSVC toolchain), Visual Studio Build Tools with **Desktop development with C++**, [CMake](https://cmake.org) and [LLVM](https://llvm.org) (set `LIBCLANG_PATH` to its `bin` folder). Then, in PowerShell:
+
+```powershell
+$env:CMAKE_POLICY_VERSION_MINIMUM = "3.5"   # for the bundled libopus, with CMake 4
+npm install
+npm run tauri build
+```
+
+The installer is written to `target\release\bundle\nsis\`. For local transcription on the GPU, install the [Vulkan SDK](https://vulkan.lunarg.com), set `CARGO_TARGET_DIR` to a short path such as `C:\t`, and add `-- --features vulkan`.
+
+### How it differs from Linux
+
+- **No echo cancelling.** Use headphones. Without them, only the removal of repeated words keeps the other people's voices out of your Track.
+- **No update check.** Install a newer version over the old one.
+- **Microphone access** must be on in Windows Settings → Privacy & security → Microphone, including **Let desktop apps access your microphone**.
+- **Where files are:** Meetings and Local models in `%LOCALAPPDATA%\tiro-data`, settings and the OpenRouter key (`openrouter.key`, plain text) in `%APPDATA%\tiro`, the log in `%LOCALAPPDATA%\tiro-data\tiro.log`.
+- **Start at login** adds Tiro to your user's `Run` registry key.
 
 ## Set your OpenRouter API key
 

@@ -369,3 +369,22 @@ fn a_manual_start_takes_any_meeting_apps_window() {
     assert_eq!(caption_of(meeting_window(&windows, None, None)), Some("Meet - abc-defg-hij — Mozilla Firefox"));
     assert_eq!(meeting_window(&windows[1..], None, None), None);
 }
+
+#[test]
+fn a_webview2_capture_belongs_to_the_app_that_started_it() {
+    use std::collections::HashMap;
+    let processes: HashMap<u32, (u32, String)> = [
+        (10, (1, "ms-teams.exe")),
+        (11, (10, "msedgewebview2.exe")),
+        (12, (11, "msedgewebview2.exe")),
+        (20, (1, "chrome.exe")),
+        (30, (99, "msedgewebview2.exe")),
+    ]
+    .into_iter()
+    .map(|(pid, (parent, name))| (pid, (parent, name.to_owned())))
+    .collect();
+    assert_eq!(tiro_core::detection::host_process(12, &processes), Some("ms-teams.exe"));
+    assert_eq!(tiro_core::detection::host_process(20, &processes), Some("chrome.exe"));
+    assert_eq!(tiro_core::detection::host_process(30, &processes), Some("msedgewebview2.exe"));
+    assert_eq!(tiro_core::detection::host_process(40, &processes), None);
+}

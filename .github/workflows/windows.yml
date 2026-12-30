@@ -1,0 +1,60 @@
+# Builds the Windows installer. Download it from the run's "tiro-windows-installer" artifact.
+name: Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      vulkan:
+        description: Run local transcription on the GPU too (Vulkan)
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      # bindgen (whisper.cpp) needs libclang.
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      # The bundled libopus declares a CMake version that CMake 4 no longer accepts without this.
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+      # Short, as whisper.cpp's Vulkan build otherwise exceeds Windows' path length limit.
+      CARGO_TARGET_DIR: C:\t
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Install the Vulkan SDK
+        if: inputs.vulkan
+        shell: pwsh
+        run: |
+          choco install vulkan-sdk -y --no-progress
+          $sdk = (Get-ChildItem C:\VulkanSDK | Sort-Object Name | Select-Object -Last 1).FullName
+          "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
+          "$sdk\Bin" >> $env:GITHUB_PATH
+      - run: npm ci
+      - name: Build the installer
+        shell: bash
+        run: npm run tauri build -- ${{ inputs.vulkan && '--features vulkan' || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tiro-windows-installer
+          path: C:\t\release\bundle\nsis\*.exe
+          if-no-files-found: error
+      # After the upload, so a failing test still leaves an installer to try.
+      - name: Test
+        shell: bash
+        run: |
+          choco install ffmpeg -y --no-progress
+          export PATH="$PATH:/c/ProgramData/chocolatey/bin"
+          npm test
+          npm run check
+          cargo test

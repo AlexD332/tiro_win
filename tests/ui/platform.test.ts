@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isAndroid } from "../../src/lib/platform.ts";
+import { isAndroid, isWindows } from "../../src/lib/platform.ts";
 
 test("the phone's WebView is Android", () => {
   const phone =
@@ -15,4 +15,11 @@ test("the desktop's WebKitGTK is not Android", () => {
 
 test("a name that merely contains Android is not Android", () => {
   assert.equal(isAndroid("Mozilla/5.0 (X11; Linux x86_64) NotAndroidish/1.0"), false);
+});
+
+test("the Windows app's WebView2 is Windows, and neither other platform is", () => {
+  const windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0";
+  assert.equal(isWindows(windows), true);
+  assert.equal(isAndroid(windows), false);
+  assert.equal(isWindows("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"), false);
 });

@@ -1,5 +1,6 @@
 //! What the shell hands the core at startup: where the data and config folders are, and where the OpenRouter key is
-//! kept. On Linux these are the XDG folders and the `0600` key file; another platform passes in its own.
+//! kept. On Linux these are the XDG folders and the `0600` key file, on Windows the AppData folders; another
+//! platform passes in its own.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -23,6 +24,21 @@ impl Platform {
         let config = crate::xdg::config_home().join("tiro");
         Self {
             data: DataFolder::new(crate::xdg::data_home().join("tiro")),
+            secrets: Arc::new(Keyfile::new(config.join("openrouter.key"))),
+            config,
+        }
+    }
+
+    /// `%LOCALAPPDATA%\tiro-data`, `%APPDATA%\tiro`, and the key file `openrouter.key` in the latter. The data
+    /// folder is not `tiro`: the installer puts the app itself in `%LOCALAPPDATA%\Tiro`, and Windows ignores case.
+    #[cfg(windows)]
+    pub fn windows() -> Self {
+        let folder = |variable: &str, fallback: &str| {
+            std::env::var_os(variable).map(PathBuf::from).unwrap_or_else(|| crate::xdg::home().join(fallback))
+        };
+        let config = folder("APPDATA", r"AppData\Roaming").join("tiro");
+        Self {
+            data: DataFolder::new(folder("LOCALAPPDATA", r"AppData\Local").join("tiro-data")),
             secrets: Arc::new(Keyfile::new(config.join("openrouter.key"))),
             config,
         }

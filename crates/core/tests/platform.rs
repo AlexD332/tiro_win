@@ -1,7 +1,10 @@
 use chrono::DateTime;
 use tiro_core::local::models::LocalModel;
+#[cfg(unix)]
 use tiro_core::keyfile::KeyError;
-use tiro_core::platform::{DataFolder, Platform};
+#[cfg(unix)]
+use tiro_core::platform::Platform;
+use tiro_core::platform::DataFolder;
 use tiro_core::spend::{SpendKind, Usage};
 
 fn usage() -> Usage {
@@ -35,6 +38,7 @@ fn a_store_opened_on_any_data_folder_writes_the_adr_0005_layout_under_it() {
     assert_eq!(data.models().path(&model), root.join("models").join(&model.file_name));
 }
 
+#[cfg(unix)]
 #[test]
 fn on_linux_the_folders_are_the_xdg_ones_and_the_key_is_the_key_file() {
     let dir = tempfile::tempdir().unwrap();

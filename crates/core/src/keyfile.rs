@@ -1,7 +1,9 @@
-//! The OpenRouter API key file: the only place the key lives on Linux.
+//! The OpenRouter API key file: the only place the key lives on the desktop. On Unix it is kept at mode 0600; on
+//! Windows it sits in the user's own AppData folder, which other users can't read.
 
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -50,16 +52,20 @@ impl SecretStore for Keyfile {
     }
 }
 
-/// Reads the key, refusing a file that group or others can access.
+/// Reads the key, refusing (on Unix) a file that group or others can access.
 pub fn read_key(path: &Path) -> Result<String, KeyError> {
+    #[cfg_attr(not(unix), allow(unused_variables))]
     let meta = match fs::metadata(path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == ErrorKind::NotFound => return Err(KeyError::Missing(path.to_owned())),
         Err(e) => return Err(KeyError::Io(e.to_string())),
     };
-    let mode = meta.permissions().mode() & 0o777;
-    if mode & 0o077 != 0 {
-        return Err(KeyError::InsecurePermissions { path: path.to_owned(), mode });
+    #[cfg(unix)]
+    {
+        let mode = meta.permissions().mode() & 0o777;
+        if mode & 0o077 != 0 {
+            return Err(KeyError::InsecurePermissions { path: path.to_owned(), mode });
+        }
     }
     let key = fs::read_to_string(path).map_err(|e| KeyError::Io(e.to_string()))?;
     let key = key.trim();
@@ -69,16 +75,25 @@ pub fn read_key(path: &Path) -> Result<String, KeyError> {
     Ok(key.to_owned())
 }
 
-/// Writes the key with mode 0600, replacing any existing file atomically.
+/// Writes the key (with mode 0600 on Unix), replacing any existing file atomically.
 pub fn write_key(path: &Path, key: &str) -> Result<(), KeyError> {
     let io = |e: std::io::Error| KeyError::Io(e.to_string());
     if let Some(parent) = path.parent() {
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).map_err(io)?;
+        let mut dirs = fs::DirBuilder::new();
+        dirs.recursive(true);
+        #[cfg(unix)]
+        dirs.mode(0o700);
+        dirs.create(parent).map_err(io)?;
     }
     let tmp = path.with_extension("key.tmp");
     let _ = fs::remove_file(&tmp);
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).map_err(io)?;
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&tmp).map_err(io)?;
     file.write_all(format!("{}\n", key.trim()).as_bytes()).map_err(io)?;
     file.sync_all().map_err(io)?;
+    drop(file);
     fs::rename(&tmp, path).map_err(io)
 }

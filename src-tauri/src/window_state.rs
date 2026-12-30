@@ -92,6 +92,10 @@ pub fn track(window: &Window, event: &WindowEvent) {
     if window.label() != "main" || !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
         return;
     }
+    // A minimized window reports where Windows parks it, far offscreen, and no size.
+    if window.is_minimized().unwrap_or(false) {
+        return;
+    }
     let tracked = window.state::<Tracked>();
     let mut state = tracked.0.lock().unwrap();
     if window.is_maximized().unwrap_or(false) {

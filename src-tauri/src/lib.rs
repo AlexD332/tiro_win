@@ -17,28 +17,49 @@ mod transcription;
 #[cfg(target_os = "android")]
 mod android;
 
-// The desktop's Linux-only parts. The phone (Android) gets its own capture, notification and secret store instead.
-#[cfg(target_os = "linux")]
+// The desktop's parts. The phone (Android) gets its own capture, notification and secret store instead. Those that
+// differ between Linux and Windows are one module name over two files: `x.rs` and `win/x.rs`.
+#[cfg(any(target_os = "linux", windows))]
+#[cfg_attr(windows, path = "win/capture.rs")]
 mod capture;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod detection;
+#[cfg(any(target_os = "linux", windows))]
+#[cfg_attr(windows, path = "win/grabber.rs")]
+mod grabber;
+// Local transcription: the phone is cloud-only, so whisper.cpp isn't built for it.
+#[cfg(any(target_os = "linux", windows))]
+mod local;
+#[cfg(any(target_os = "linux", windows))]
+mod screenshots;
+#[cfg(any(target_os = "linux", windows))]
+#[cfg_attr(windows, path = "win/signals.rs")]
+mod signals;
+#[cfg(any(target_os = "linux", windows))]
+#[cfg_attr(windows, path = "win/single_instance.rs")]
+mod single_instance;
+#[cfg(any(target_os = "linux", windows))]
+mod tray;
+#[cfg(any(target_os = "linux", windows))]
+mod window_state;
+
+// Linux only: KWin, PipeWire's streams, and updating from the RPM (there are no Windows releases to check).
 #[cfg(target_os = "linux")]
 mod kwin;
-// Local transcription: the phone is cloud-only, so whisper.cpp isn't built for it.
-#[cfg(target_os = "linux")]
-mod local;
-#[cfg(target_os = "linux")]
-mod screenshots;
-#[cfg(target_os = "linux")]
-mod single_instance;
 #[cfg(target_os = "linux")]
 mod streams;
 #[cfg(target_os = "linux")]
-mod tray;
-#[cfg(target_os = "linux")]
 mod updates;
-#[cfg(target_os = "linux")]
-mod window_state;
+
+// Windows only.
+#[cfg(windows)]
+#[path = "win/autostart.rs"]
+mod autostart;
+#[cfg(windows)]
+#[path = "win/fonts.rs"]
+mod fonts;
+#[cfg(windows)]
+mod win;
 
 use std::error::Error;
 use std::sync::{Arc, Mutex};
@@ -77,6 +98,34 @@ pub fn desktop_main() {
     run(Builder::default(), |_| Ok(Platform::linux()));
 }
 
+/// The desktop app, started by `main.rs`.
+#[cfg(windows)]
+pub fn desktop_main() {
+    log_to_file();
+    let Some(_instance_lock) = single_instance::acquire() else {
+        single_instance::report_already_running();
+        return;
+    };
+    win::toast::register();
+    run(Builder::default(), |_| Ok(Platform::windows()));
+}
+
+/// A release build has no console, so the log goes to `tiro.log` in the data folder, started afresh past 5 MB.
+#[cfg(windows)]
+fn log_to_file() {
+    let data = Platform::windows().data;
+    let path = data.root().join("tiro.log");
+    let big = std::fs::metadata(&path).is_ok_and(|m| m.len() > 5 << 20);
+    let file = std::fs::create_dir_all(data.root()).and_then(|()| {
+        std::fs::OpenOptions::new().create(true).append(!big).write(true).truncate(big).open(&path)
+    });
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    match file {
+        Ok(file) => tracing_subscriber::fmt().with_env_filter(filter).with_ansi(false).with_writer(Mutex::new(file)).init(),
+        Err(_) => tracing_subscriber::fmt().with_env_filter(filter).init(),
+    }
+}
+
 /// The Android app: its activity loads this library and calls here. The data folder and the secret store come from
 /// the Kotlin side, so the platform is known only once that plugin is loaded.
 #[cfg(target_os = "android")]
@@ -104,7 +153,7 @@ fn run(builder: Builder<Wry>, platform: impl FnOnce(&AppHandle) -> Result<Platfo
         .expect("build the Tauri app")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { .. } = event {
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 window_state::save(app);
                 if let Some(state) = app.try_state::<AppState>() {
                     recorder::stop(app, &state);
@@ -126,7 +175,7 @@ fn open_state() -> AppState {
         tracing::warn!("could not mark interrupted Meetings: {e}");
     }
     // Thin Screenshots kept before ticket 26, once. Only Meetings that exist now: capture marks the ones it starts.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     match store.list() {
         Ok(meetings) => screenshots::thin_in_background(meetings),
         Err(e) => tracing::warn!("could not list Meetings to thin their screenshots: {e}"),
@@ -145,11 +194,12 @@ fn open_state() -> AppState {
 }
 
 /// The desktop's window, update and download state.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn with_desktop_parts(builder: Builder<Wry>) -> Builder<Wry> {
+    #[cfg(target_os = "linux")]
+    let builder = builder.manage(updates::Updates::default());
     builder
         .manage(window_state::Tracked::default())
-        .manage(updates::Updates::default())
         .manage(local::Downloads::default())
         .on_window_event(|window, event| {
             window_state::track(window, event);
@@ -163,7 +213,7 @@ fn with_desktop_parts(builder: Builder<Wry>) -> Builder<Wry> {
 }
 
 /// The phone has no tray to hide the window to, no update check and no Local models.
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "android")]
 fn with_desktop_parts(builder: Builder<Wry>) -> Builder<Wry> {
     builder
 }
@@ -174,7 +224,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.state::<AppState>().spend.on_record(move |entry| {
         let _ = handle.emit(SPEND_EVENT, &entry.meeting_id);
     });
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     {
         tray::build(app.handle())?;
         if let Some(window) = app.get_webview_window("main") {
@@ -195,10 +245,9 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     embedding::spawn_worker(app.handle().clone());
     search::index_in_background(app.handle().clone());
     #[cfg(target_os = "linux")]
-    {
-        updates::spawn(app.handle().clone());
-        local::log_devices_in_background();
-    }
+    updates::spawn(app.handle().clone());
+    #[cfg(any(target_os = "linux", windows))]
+    local::log_devices_in_background();
     Ok(())
 }
 
@@ -228,7 +277,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::get_settings,
         commands::save_settings,
         commands::remove_api_key,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         commands::list_microphones,
         commands::save_summary_settings,
         commands::set_keep_recordings,
@@ -236,9 +285,9 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::list_input_devices,
         #[cfg(target_os = "android")]
         commands::set_phone_mic,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         commands::set_autostart,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         commands::set_meeting_screenshots,
         commands::list_fonts,
         commands::save_appearance,
@@ -271,13 +320,13 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::set_check_for_updates,
         #[cfg(target_os = "linux")]
         commands::install_update,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         commands::local_status,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         commands::download_local_model,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         commands::cancel_local_download,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         commands::delete_local_model,
     ]
 }

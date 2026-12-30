@@ -1,7 +1,7 @@
 //! PipeWire capture through `pw-record` subprocesses: one per Track, raw 16 kHz mono s16le on stdout.
 //! Tested by hand.
 
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdout, Command, Stdio};
 
@@ -10,9 +10,57 @@ use serde::Serialize;
 
 use crate::recorder::SAMPLE_RATE;
 
+/// The running `pw-record` and echo-cancel processes; dropping the session stops them.
+pub struct Session {
+    children: Vec<Child>,
+}
+
+impl Session {
+    /// Ends capture: each Track's reader gets what is left, then ends.
+    pub fn stop(&mut self) {
+        for child in &mut self.children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.children.clear();
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+pub type Inputs = Vec<(Track, Box<dyn Read + Send>)>;
+
+/// Starts the two Tracks of ADR-0002, echo-cancelling the mic when PipeWire can.
+pub fn start(mic: Option<&str>) -> io::Result<(Session, Inputs)> {
+    // Echo-cancel helps without headphones; if it is unavailable the You Track records the plain mic.
+    let echo_cancel = start_echo_cancel(mic);
+    let mic = echo_cancel.as_ref().map_or(mic, |ec| Some(ec.source.as_str()));
+    let mut session = Session { children: Vec::new() };
+    let mut inputs: Inputs = Vec::new();
+    for track in [Track::You, Track::Others] {
+        match spawn(track, mic) {
+            Ok((child, stdout)) => {
+                session.children.push(child);
+                inputs.push((track, Box::new(stdout)));
+            }
+            Err(e) => {
+                session.children.extend(echo_cancel.map(|ec| ec.process));
+                return Err(e);
+            }
+        }
+    }
+    // Last, so stopping kills pw-record before its echo-cancelled source goes away.
+    session.children.extend(echo_cancel.map(|ec| ec.process));
+    Ok((session, inputs))
+}
+
 /// Starts capturing a Track. You is `mic` (a PipeWire node name), or the default input when `None`;
 /// Others is the default output's monitor.
-pub fn spawn(track: Track, mic: Option<&str>) -> io::Result<(Child, ChildStdout)> {
+fn spawn(track: Track, mic: Option<&str>) -> io::Result<(Child, ChildStdout)> {
     let properties = match track {
         Track::You => "{ node.name=tiro-you node.description=\"Tiro (You)\" }",
         Track::Others => {
@@ -42,7 +90,7 @@ pub fn spawn(track: Track, mic: Option<&str>) -> io::Result<(Child, ChildStdout)
 const ECHO_CANCEL_PREFIX: &str = "tiro-echo-cancel";
 
 /// A running echo-cancel instance and the source it provides.
-pub struct EchoCancel {
+struct EchoCancel {
     pub process: Child,
     /// Unique to this app process, so a source left behind by a crashed run is never mistaken for it.
     pub source: String,
@@ -52,7 +100,7 @@ pub struct EchoCancel {
 /// default output's monitor as the echo reference so playback needs no rerouting. The source lives as long as
 /// the returned process. Returns `None`, and the You Track records the plain mic, when the module is
 /// unavailable or the source does not appear.
-pub fn start_echo_cancel(mic: Option<&str>) -> Option<EchoCancel> {
+fn start_echo_cancel(mic: Option<&str>) -> Option<EchoCancel> {
     let source = format!("{ECHO_CANCEL_PREFIX}-{}", std::process::id());
     let target = mic.map(|m| format!("target.object = \"{m}\"")).unwrap_or_default();
     let config = format!(

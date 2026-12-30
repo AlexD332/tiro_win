@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use tiro_core::ask::{Answer, AskEvent};
 #[cfg(target_os = "linux")]
 use tiro_core::autostart::{self, default_autostart_path};
+#[cfg(windows)]
+use crate::autostart;
 use tiro_core::export::{self, ScreenshotsMode};
 use tiro_core::local::models::LocalModel;
 use tiro_core::keyfile::KeyError;
@@ -20,13 +22,13 @@ use tauri::ipc::{Channel, Response};
 use tauri::{AppHandle, State};
 
 use crate::asking;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use crate::capture::{self, Microphone};
 use crate::embedding::{self, EmbeddingProgress};
 use crate::recorder::{self, AppState};
 use crate::settings::{self, Applicable, Settings, Theme, Transcription};
 use crate::jobs;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use crate::local::{self, LocalStatus};
 #[cfg(target_os = "linux")]
 use crate::updates::{self, UpdateStatus};
@@ -36,7 +38,7 @@ fn meeting(state: &AppState, meeting_id: &str) -> Result<Meeting, String> {
     state.store.get(meeting_id).map_err(|e| e.to_string())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[tauri::command]
 pub async fn start_recording(app: AppHandle, state: State<'_, AppState>) -> Result<Meeting, String> {
     recorder::start(&app, &state, None)
@@ -237,14 +239,16 @@ pub fn get_settings() -> SettingsView {
         default_summary_prompt: Applicable::HERE.default_summary_prompt(),
         #[cfg(target_os = "linux")]
         autostart: autostart::is_enabled(&default_autostart_path()),
+        #[cfg(windows)]
+        autostart: autostart::is_enabled(),
         // The phone has no login autostart.
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "android")]
         autostart: false,
         applicable: Applicable::HERE,
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[tauri::command]
 pub fn list_microphones() -> Result<Vec<Microphone>, String> {
     capture::list_microphones().map_err(|e| e.to_string())
@@ -357,7 +361,7 @@ pub fn save_appearance(
 }
 
 /// Turns Meeting screenshots on or off. The Settings view asks for consent before turning them on.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[tauri::command]
 pub fn set_meeting_screenshots(enabled: bool) -> Result<SettingsView, String> {
     settings::save(&Settings { meeting_screenshots: enabled, ..settings::load() })
@@ -417,6 +421,14 @@ pub fn install_update(app: AppHandle) {
 pub fn set_autostart(enabled: bool) -> Result<SettingsView, String> {
     let path = default_autostart_path();
     autostart::set_enabled(&path, enabled).map_err(|e| format!("could not update {}: {e}", path.display()))?;
+    Ok(get_settings())
+}
+
+/// Adds or removes Tiro under the user's `Run` registry key.
+#[cfg(windows)]
+#[tauri::command]
+pub fn set_autostart(enabled: bool) -> Result<SettingsView, String> {
+    autostart::set_enabled(enabled).map_err(|e| format!("could not change what starts at login: {e}"))?;
     Ok(get_settings())
 }
 
@@ -617,7 +629,7 @@ pub async fn save_export(
 
 /// The local models, their download state and the device each would run on. Lists the GPUs again, so it is off the
 /// UI thread.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[tauri::command]
 pub async fn local_status(app: AppHandle) -> LocalStatus {
     local::status(&app)
@@ -625,21 +637,21 @@ pub async fn local_status(app: AppHandle) -> LocalStatus {
 
 /// Downloads the local model in the background, resuming a partial download. Progress arrives as `local-models`
 /// events.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[tauri::command]
 pub fn download_local_model(app: AppHandle, model: LocalModel) {
     local::download(&app, model);
 }
 
 /// Stops the model's download, keeping what has arrived.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[tauri::command]
 pub fn cancel_local_download(app: AppHandle, model: LocalModel) {
     local::cancel(&app, model);
 }
 
 /// Deletes a downloaded model, or a partial download, to free disk space.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[tauri::command]
 pub fn delete_local_model(app: AppHandle, model: LocalModel) -> Result<(), String> {
     local::delete(&app, model)

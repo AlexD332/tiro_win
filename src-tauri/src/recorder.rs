@@ -1,17 +1,13 @@
 //! Starting and stopping a manual recording: key check, Meeting folder, capture processes and the pipeline.
 
 use std::collections::HashSet;
-#[cfg(target_os = "linux")]
-use std::io::Read;
-#[cfg(target_os = "linux")]
-use std::process::Child;
 use std::sync::{Arc, Mutex};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use std::time::Instant;
 
 use chrono::Local;
 use tiro_core::acks::Acks;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use tiro_core::detection::MeetingApp;
 use tiro_core::embeddings::MeaningIndex;
 use tiro_core::pipeline::{Pipeline, PipelineEvent};
@@ -19,21 +15,19 @@ use tiro_core::search::IndexProgress;
 use tiro_core::spend::SpendLedger;
 use tiro_core::store::{Meeting, MeetingStatus, MeetingStore};
 use tiro_core::transcript;
-#[cfg(target_os = "linux")]
-use tiro_core::transcript::Track;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::embedding::EmbeddingQueue;
 use crate::jobs;
-// The desktop's PipeWire capture, Screenshots and tray.
-#[cfg(target_os = "linux")]
+// The desktop's audio capture, Screenshots and tray.
+#[cfg(any(target_os = "linux", windows))]
 use crate::screenshots::Capture;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use crate::{capture, tray};
 // The phone's capture plugin and foreground service.
 #[cfg(target_os = "android")]
 use crate::android;
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(any(target_os = "linux", windows, target_os = "android"))]
 use crate::{settings, transcription};
 
 /// The rate every Track is captured at: raw 16 kHz mono s16le.
@@ -42,12 +36,12 @@ pub const SAMPLE_RATE: u32 = 16_000;
 /// The Meeting being recorded right now.
 pub struct ActiveMeeting {
     pub meeting: Meeting,
-    /// The desktop's `pw-record` and echo-cancel processes.
-    #[cfg(target_os = "linux")]
-    capture: Vec<Child>,
+    /// The desktop's audio capture.
+    #[cfg(any(target_os = "linux", windows))]
+    capture: capture::Session,
     pipeline: Pipeline,
     /// Running only when Meeting screenshots are turned on in Settings.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     screenshots: Option<Capture>,
 }
 
@@ -86,12 +80,12 @@ pub const CAPTURE_STATUS_EVENT: &str = "capture-status";
 pub const CAPTURE_NOTICE_EVENT: &str = "capture-notice";
 
 /// The app name in the default title of a Meeting recorded without a Detection prompt.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 const MANUAL: &str = "Manual";
 
 /// Must run on the async runtime: the pipeline spawns tokio tasks. `detected` is the meeting app a Detection
 /// prompt was accepted for, `None` for a manual start; its name goes into the default Meeting title.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub fn start(app: &AppHandle, state: &AppState, detected: Option<MeetingApp>) -> Result<Meeting, String> {
     let mut active = state.active.lock().unwrap();
     if let Some(current) = active.as_ref() {
@@ -101,31 +95,11 @@ pub fn start(app: &AppHandle, state: &AppState, detected: Option<MeetingApp>) ->
     // Cloud needs the API key; Local needs its model downloaded. Either way, refuse before capture starts.
     let transcriber = transcription::transcriber(&settings)?;
 
-    // Echo-cancel helps without headphones; if it is unavailable the You Track records the plain mic.
-    let echo_cancel = capture::start_echo_cancel(settings.mic.as_deref());
-    let mic = echo_cancel.as_ref().map_or(settings.mic.as_deref(), |ec| Some(ec.source.as_str()));
-    let mut capture = Vec::new();
-    let mut inputs: Vec<(Track, Box<dyn Read + Send>)> = Vec::new();
-    // The desktop records the two Tracks of ADR-0002; the Room Track is the phone's.
-    for track in [Track::You, Track::Others] {
-        match capture::spawn(track, mic) {
-            Ok((child, stdout)) => {
-                capture.push(child);
-                inputs.push((track, Box::new(stdout)));
-            }
-            Err(e) => {
-                capture.extend(echo_cancel.map(|ec| ec.process));
-                kill_all(&mut capture);
-                return Err(e.to_string());
-            }
-        }
-    }
-    // Last, so stopping kills pw-record before its echo-cancelled source goes away.
-    capture.extend(echo_cancel.map(|ec| ec.process));
+    let (mut capture, inputs) = capture::start(settings.mic.as_deref()).map_err(|e| e.to_string())?;
     let meeting = match state.store.create(detected.map_or(MANUAL, MeetingApp::name), Local::now().fixed_offset()) {
         Ok(meeting) => meeting,
         Err(e) => {
-            kill_all(&mut capture);
+            capture.stop();
             return Err(format!("could not create the Meeting folder: {e}"));
         }
     };
@@ -166,11 +140,11 @@ pub fn stop(app: &AppHandle, state: &AppState) {
 
 /// Kills the capture processes and returns the tray and UI to idle.
 fn end_capture(app: &AppHandle, state: &AppState) -> Option<ActiveMeeting> {
-    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(unused_mut))]
     let mut active = state.active.lock().unwrap().take()?;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     {
-        kill_all(&mut active.capture);
+        active.capture.stop();
         if let Some(screenshots) = &active.screenshots {
             screenshots.stop();
         }
@@ -211,15 +185,6 @@ fn on_pipeline_event(app: &AppHandle, mut event: PipelineEvent) {
         _ => {}
     }
     let _ = app.emit(PIPELINE_EVENT, event);
-}
-
-#[cfg(target_os = "linux")]
-fn kill_all(capture: &mut Vec<Child>) {
-    for child in capture.iter_mut() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    capture.clear();
 }
 
 /// How often the phone reports the microphone's level: every 0.2 s of audio.

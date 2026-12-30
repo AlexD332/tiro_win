@@ -386,3 +386,13 @@ fn the_shared_file_is_named_after_the_meeting() {
     assert_eq!(tiro_core::export::file_name("In person — 2026-12-03 14:05"), "In person — 2026-12-03 14:05.md");
     assert_eq!(tiro_core::export::file_name("Q3/Q4 plan\\draft\n"), "Q3-Q4 plan-draft-.md");
 }
+
+#[test]
+fn a_windows_file_name_leaves_out_what_windows_forbids() {
+    use tiro_core::export::windows_file_name;
+    assert_eq!(windows_file_name("Teams — 2026-12-30 14:05"), "Teams — 2026-12-30 14-05.md");
+    assert_eq!(windows_file_name(r#"a<b>c"d|e?f*g/h\i"#), "a-b-c-d-e-f-g-h-i.md");
+    assert_eq!(windows_file_name("con"), "_con.md");
+    assert_eq!(windows_file_name("LPT1.old"), "_LPT1.old.md");
+    assert_eq!(windows_file_name("Console"), "Console.md");
+}

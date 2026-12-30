@@ -4,6 +4,6 @@
 /// The desktop app. The phone doesn't start Tiro from a binary: its activity loads the library, which has its own
 /// entry point.
 fn main() {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     tiro_lib::desktop_main();
 }

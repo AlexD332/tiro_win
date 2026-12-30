@@ -169,9 +169,26 @@ pub fn default_path(title: &str, last_dir: Option<&Path>, downloads: &Path) -> P
     last_dir.filter(|d| d.is_dir()).unwrap_or(downloads).join(file_name(title))
 }
 
-/// The export's file name: `<title>.md`, with slashes and control characters in the title turned into `-`.
+/// The export's file name: `<title>.md`, with slashes and control characters in the title turned into `-`. On
+/// Windows, so is everything else it forbids in a name, such as the `:` of a default title's time.
 pub fn file_name(title: &str) -> String {
+    if cfg!(windows) {
+        return windows_file_name(title);
+    }
     let name: String = title.chars().map(|c| if c == '/' || c == '\\' || c.is_control() { '-' } else { c }).collect();
+    format!("{name}.md")
+}
+
+/// [`file_name`] under Windows' rules.
+pub fn windows_file_name(title: &str) -> String {
+    let forbidden = |c: char| matches!(c, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*') || c.is_control();
+    let mut name: String = title.chars().map(|c| if forbidden(c) { '-' } else { c }).collect();
+    // The device names stay reserved with any extension.
+    let stem = name.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let numbered = |prefix: &str| stem.strip_prefix(prefix).is_some_and(|n| n.len() == 1 && n != "0" && n.chars().all(|c| c.is_ascii_digit()));
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT") {
+        name.insert(0, '_');
+    }
     format!("{name}.md")
 }
 

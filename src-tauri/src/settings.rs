@@ -112,7 +112,8 @@ impl Applicable {
     pub const DESKTOP: Self = Self {
         desktop_recording: true,
         local_transcription: true,
-        updates: true,
+        // Updates install the RPM; there are no Windows releases to check.
+        updates: !cfg!(windows),
         appearance: true,
         remove_key: false,
         keep_recordings: false,
@@ -260,7 +261,14 @@ pub fn downloads_dir() -> PathBuf {
     [configured, Some(home.join("Downloads"))].into_iter().flatten().find(|p| p.is_dir()).unwrap_or(home)
 }
 
+/// Installed font families, sorted, for the font pickers.
+#[cfg(windows)]
+pub fn installed_fonts() -> Vec<String> {
+    crate::fonts::installed()
+}
+
 /// Installed font families, sorted, for the font pickers. Empty when fontconfig cannot list them.
+#[cfg(not(windows))]
 pub fn installed_fonts() -> Vec<String> {
     std::process::Command::new("fc-list")
         .args([":", "family"])
@@ -270,6 +278,7 @@ pub fn installed_fonts() -> Vec<String> {
         .unwrap_or_default()
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 /// The primary family of each `fc-list : family` line (`Family,Localized name`), deduplicated and sorted.
 fn font_families(fc_list: &str) -> Vec<String> {
     let families: std::collections::BTreeSet<String> = fc_list

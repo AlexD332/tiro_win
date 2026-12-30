@@ -3,9 +3,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// `$HOME`.
+/// `$HOME`; on Windows, `%USERPROFILE%`.
 pub fn home() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+    let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    PathBuf::from(std::env::var_os(variable).unwrap_or_default())
 }
 
 /// `$XDG_CONFIG_HOME`, defaulting to `~/.config`.

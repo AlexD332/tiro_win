@@ -1,6 +1,7 @@
 mod common;
 
 use std::io::{Cursor, Read};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,9 +15,11 @@ use tiro_core::store::{Meeting, MeetingStatus, MeetingStore};
 use tiro_core::transcriber::{ChunkAudio, TranscribeError, Transcriber};
 use tiro_core::transcript::{Track, Word};
 
+#[cfg(unix)]
 /// Transcribes every Chunk, but write-protects `chunks/` first, so the transcribed file cannot be deleted.
 struct UndeletableChunks;
 
+#[cfg(unix)]
 #[async_trait]
 impl Transcriber for UndeletableChunks {
     async fn transcribe(&self, audio: &ChunkAudio) -> Billed<Vec<Word>, TranscribeError> {
@@ -26,6 +29,7 @@ impl Transcriber for UndeletableChunks {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_meeting_with_chunks_left_on_disk_finishes_incomplete() {
     let dir = tempfile::tempdir().unwrap();

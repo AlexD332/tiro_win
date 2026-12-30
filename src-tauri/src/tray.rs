@@ -10,6 +10,7 @@ use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use crate::notes;
 use crate::recorder::{self, AppState};
+#[cfg(target_os = "linux")]
 use crate::updates;
 
 const TRAY_ID: &str = "main";
@@ -40,7 +41,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let update = MenuItem::with_id(app, "update", "", true, None::<&str>)?;
     app.manage(UpdateItem { menu: menu.clone(), item: update, shown: Mutex::new(None) });
 
-    TrayIconBuilder::with_id(TRAY_ID)
+    let tray = TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(IDLE_ICON)?)
         .tooltip("Tiro")
         .menu(&menu)
@@ -48,11 +49,20 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             "toggle" => toggle_recording(app),
             "open" => show_window(app, None),
             "settings" => show_window(app, Some("settings")),
+            #[cfg(target_os = "linux")]
             "update" => updates::install(app),
             "quit" => quit(app),
             _ => {}
-        })
-        .build(app)?;
+        });
+    // On Windows a click on the icon opens the window, and the menu is on the right button.
+    #[cfg(windows)]
+    let tray = tray.show_menu_on_left_click(false).on_tray_icon_event(|tray, event| {
+        use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+            show_window(tray.app_handle(), None);
+        }
+    });
+    tray.build(app)?;
     Ok(())
 }
 
@@ -69,6 +79,7 @@ pub fn quit(app: &AppHandle) {
 
 /// Puts the update item at the top of the menu with `label`, or takes it out with `None`. It can be chosen only
 /// when `enabled` and no Meeting is recording.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn show_update(app: &AppHandle, label: Option<&str>, enabled: bool) {
     let Some(update) = app.try_state::<UpdateItem>() else { return };
     let mut shown = update.shown.lock().unwrap();
@@ -135,5 +146,6 @@ pub fn set_recording(app: &AppHandle, recording: bool) {
         let _ = item.0.set_text(if recording { "Stop recording" } else { "Start recording" });
     }
     // Never update during a Meeting.
+    #[cfg(target_os = "linux")]
     updates::refresh_tray(app);
 }

@@ -20,6 +20,7 @@
   } from "./api";
   import { applyAppearance, BUNDLED_FONTS } from "./appearance";
   import { phoneMicChoices } from "./phoneMic";
+  import { onWindows } from "./platform";
 
   // ZDR-eligible models from the spike (issue 01). Any OpenRouter transcription model ID can be typed in.
   const KNOWN_MODELS = ["elevenlabs/scribe-v2", "openai/whisper-large-v3-turbo", "deepgram/nova-3", "assemblyai/universal-3-6-pro"];
@@ -325,8 +326,13 @@
           </select>
           <p class="callout warn tip">
             The Others Track always records what plays through the default output. Use headphones if you can: without
-            them the mic hears the remote voices too. Tiro echo-cancels the mic when PipeWire allows it and drops You
-            words that repeat Others, but headphones give the cleanest Transcript.
+            them the mic hears the remote voices too.
+            {#if onWindows}
+              Tiro drops You words that repeat Others, but headphones give the cleanest Transcript.
+            {:else}
+              Tiro echo-cancels the mic when PipeWire allows it and drops You words that repeat Others, but headphones
+              give the cleanest Transcript.
+            {/if}
           </p>
         </div>
 
@@ -334,7 +340,10 @@
           <label class="check">
             <span class="text">
               <span class="label">Start Tiro when I log in</span>
-              <span class="hint">Starts in the tray. Adds or removes <code>~/.config/autostart/tiro.desktop</code>.</span>
+              <span class="hint">
+                Starts in the tray.
+                {#if !onWindows}Adds or removes <code>~/.config/autostart/tiro.desktop</code>.{/if}
+              </span>
             </span>
             <input type="checkbox" bind:checked={autostart} />
           </label>
@@ -343,7 +352,10 @@
             <label class="check">
               <span class="text">
                 <span class="label">Capture screenshots of the meeting window</span>
-                <span class="hint">Saved as soon as you change it. Needs KWin authorization, which the installed RPM provides.</span>
+                <span class="hint">
+                  Saved as soon as you change it.
+                  {#if !onWindows}Needs KWin authorization, which the installed RPM provides.{/if}
+                </span>
               </span>
               <input type="checkbox" checked={meetingScreenshots} onchange={toggleScreenshots} />
             </label>

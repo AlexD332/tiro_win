@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { asBytes } from "./bytes";
+import { onWindows } from "./platform";
 
 /** The phone records one Room Track; the desktop records You and Others. */
 export type Track = "you" | "others" | "room";
@@ -282,7 +283,7 @@ export interface SettingsView {
   sttModel: string;
   /** The model Local transcription uses. */
   localModel: LocalModelId;
-  /** PipeWire node name; null follows the system default input. */
+  /** PipeWire node name (Windows: audio endpoint id); null follows the system default input. */
   mic: string | null;
   /** The phone's headset mic for the Room Track, as `InputDevice.key`; null records with the phone's microphones. */
   phoneMic: string | null;
@@ -298,7 +299,7 @@ export interface SettingsView {
   displayName: string;
   keyPath: string;
   keyProblem: string | null;
-  /** Whether ~/.config/autostart/tiro.desktop exists. */
+  /** Whether Tiro starts at login. */
   autostart: boolean;
   /** Font family and px size of the app's text, including Summaries and the Transcript. */
   textFont: string;
@@ -527,7 +528,8 @@ export const EVENTS = {
 
 /** Served by src-tauri/src/screenshot_protocol.rs. */
 export const screenshotUrl = (meetingId: string, shot: Pick<ScreenshotView, "file">) =>
-  `screenshot://localhost/${encodeURIComponent(meetingId)}/${encodeURIComponent(shot.file)}`;
+  // WebView2 serves a custom scheme as a subdomain of localhost.
+  `${onWindows ? "http://screenshot.localhost" : "screenshot://localhost"}/${encodeURIComponent(meetingId)}/${encodeURIComponent(shot.file)}`;
 
 const TRACK_LABEL: Record<Track, string> = { you: "You", others: "Others", room: "Room" };
 

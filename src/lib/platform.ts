@@ -8,3 +8,10 @@ export function isAndroid(userAgent: string): boolean {
  * even when turned sideways.
  */
 export const onPhone = typeof navigator !== "undefined" && isAndroid(navigator.userAgent);
+
+/** Whether `userAgent` is WebView2's, as in the Windows desktop app. */
+export function isWindows(userAgent: string): boolean {
+  return /\bWindows\b/.test(userAgent);
+}
+
+export const onWindows = typeof navigator !== "undefined" && isWindows(navigator.userAgent);

@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use tiro_core::local::transcriber::LocalTranscriber;
 use tiro_core::openrouter::{OpenRouterTranscriber, DEFAULT_BASE_URL};
 use tiro_core::transcriber::Transcriber;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use crate::local;
 use crate::settings::{Settings, Transcription};
 
@@ -20,13 +20,13 @@ pub fn transcriber(settings: &Settings) -> Result<Arc<dyn Transcriber>, String> 
             let key = crate::platform::read_key().map_err(|e| e.to_string())?;
             Ok(Arc::new(OpenRouterTranscriber::new(DEFAULT_BASE_URL.into(), key, settings.stt_model.clone())))
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         Transcription::Local => {
             let model = settings.local_model;
             let path = local::ready_model(model)?;
             Ok(Arc::new(LocalTranscriber::new(model, path)))
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "android")]
         Transcription::Local => Err("Local transcription isn't available on this device: choose Cloud in Settings.".into()),
     }
 }

@@ -4254,6 +4254,8 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "windows",
+ "winreg",
 ]
 
 [[package]]

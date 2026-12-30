@@ -1,7 +1,7 @@
 //! Meeting detection (ADR-0003): decides when to show a Detection prompt from capture streams and window
 //! titles. Pure: the PipeWire and KWin adapters feed it Events, and the driver carries out its Actions.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
 /// How long a meeting app's capture stream must stay open before the start prompt shows.
@@ -28,7 +28,7 @@ impl MeetingApp {
     }
 }
 
-/// What PipeWire says about the program behind a capture stream.
+/// What PipeWire or Windows says about the program behind a capture stream.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StreamProps {
     /// `application.process.binary`.
@@ -253,6 +253,22 @@ pub fn meeting_window<'a>(windows: &'a [Window], app: Option<MeetingApp>, curren
         .or_else(|| windows.iter().filter(|w| native(w) || browser_meeting(w)).last())
 }
 
+/// The program that process `pid` captures for, out of `processes` (id to parent id and executable name). The new
+/// Teams on Windows records through a WebView2 child, so a WebView2 process stands for whatever started it.
+pub fn host_process(pid: u32, processes: &HashMap<u32, (u32, String)>) -> Option<&str> {
+    let webview = |name: &str| name.eq_ignore_ascii_case("msedgewebview2.exe");
+    let (mut parent, mut name) = processes.get(&pid).map(|(parent, name)| (*parent, name.as_str()))?;
+    // Bounded, as Windows reuses ids and a stale parent id can close a loop.
+    for _ in 0..8 {
+        if !webview(name) {
+            break;
+        }
+        let Some((next, parent_name)) = processes.get(&parent) else { break };
+        (parent, name) = (*next, parent_name.as_str());
+    }
+    Some(name)
+}
+
 /// Keeps streams from native meeting apps and browsers; anything else is not a meeting.
 fn classify(props: &StreamProps, now: Instant) -> Option<Stream> {
     let names: Vec<&str> = [&props.binary, &props.app_name].into_iter().filter_map(|n| n.as_deref()).collect();
@@ -267,7 +283,8 @@ fn classify(props: &StreamProps, now: Instant) -> Option<Stream> {
 /// Flatpak's window class is its app id, `com.github.IsmaelMartinez.teams_for_linux`.
 fn native_app(name: &str) -> Option<MeetingApp> {
     let name = name.to_lowercase();
-    if name.contains("teams-for-linux") || name.contains("teams_for_linux") {
+    // The last two are Windows' own Teams, new and classic.
+    if name.contains("teams-for-linux") || name.contains("teams_for_linux") || matches!(name.as_str(), "ms-teams.exe" | "teams.exe") {
         Some(MeetingApp::Teams)
     } else if name.starts_with("zoom") {
         Some(MeetingApp::Zoom)
