@@ -383,7 +383,9 @@ fn the_phone_shares_and_saves_the_same_markdown_the_desktop_writes() {
 
 #[test]
 fn the_shared_file_is_named_after_the_meeting() {
-    assert_eq!(tiro_core::export::file_name("In person — 2026-12-03 14:05"), "In person — 2026-12-03 14:05.md");
+    // Windows forbids the `:` of the time in a name.
+    let time = if cfg!(windows) { "14-05" } else { "14:05" };
+    assert_eq!(tiro_core::export::file_name("In person — 2026-12-03 14:05"), format!("In person — 2026-12-03 {time}.md"));
     assert_eq!(tiro_core::export::file_name("Q3/Q4 plan\\draft\n"), "Q3-Q4 plan-draft-.md");
 }
 

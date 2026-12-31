@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
 /// The models local transcription offers: whisper large-v3 and large-v3-turbo, quantized to 8 bits (q8_0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -181,8 +181,10 @@ impl ModelStore {
                 // The server sent the file from the start: begin again.
                 done = 0;
             }
-            let mut file = tokio::fs::OpenOptions::new().create(true).append(true).open(&part).await?;
+            // Not opened for appending: Windows refuses to resize such a file.
+            let mut file = tokio::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&part).await?;
             file.set_len(done).await?;
+            file.seek(io::SeekFrom::Start(done)).await?;
             let result = loop {
                 if cancel.load(Ordering::SeqCst) {
                     break Err(DownloadError::Cancelled);

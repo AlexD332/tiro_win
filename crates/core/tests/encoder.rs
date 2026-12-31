@@ -11,7 +11,8 @@ fn probe(path: &Path, entries: &str) -> String {
         .arg(path)
         .output()
         .expect("ffprobe is installed");
-    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    // ffprobe ends its lines with CRLF on Windows.
+    String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n").trim().to_owned()
 }
 
 /// Seconds of audio the file decodes to. (ffprobe's container duration counts the pre-skip, so it reads long.)
