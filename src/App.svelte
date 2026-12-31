@@ -244,7 +244,7 @@
 
 {#snippet views()}
   {#if view === "live"}
-    <LiveView onopen={openMeeting} onback={() => go("meetings")} />
+    <LiveView onopen={openMeeting} onback={() => go("meetings")} onsettings={() => go("settings")} />
   {:else if view === "meetings" || view === "search"}
     {#key listKey}
       <MeetingsView
@@ -252,6 +252,7 @@
         {openId}
         {openAt}
         onlive={() => go("live")}
+        onsettings={() => go("settings")}
         onask={ask}
         onreturn={fromAsk ? () => go("ask") : undefined}
         onswitch={() => go("ask")}

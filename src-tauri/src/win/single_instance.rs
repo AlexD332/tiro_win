@@ -1,10 +1,17 @@
-//! Keeps a second copy of Tiro from starting, since only one process may record and own the Meeting store. Stands
-//! in for `single_instance.rs`.
+//! Keeps a second copy of Tiro from starting, since only one process may record and own the Meeting store. A second
+//! launch asks the running copy to show its window instead. Stands in for `single_instance.rs`.
 
-use windows::core::w;
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
-use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, OpenEventW, SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE, INFINITE,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AllowSetForegroundWindow, MessageBoxW, ASFW_ANY, MB_ICONINFORMATION, MB_OK,
+};
+
+/// Set by a second launch to have the running Tiro show its window.
+const SHOW: PCWSTR = w!(r"Local\app.tiro.show");
 
 /// Keep it alive for the life of the process; Windows releases the mutex when the process ends, even by a crash.
 pub struct Guard(Option<HANDLE>);
@@ -33,6 +40,37 @@ pub fn acquire() -> Option<Guard> {
                 Some(Guard(None))
             }
         }
+    }
+}
+
+/// Calls `show` each time a second launch asks for the window, for the life of the app.
+pub fn on_show_request(show: impl Fn() + Send + 'static) {
+    let spawned = std::thread::Builder::new().name("show-requests".into()).spawn(move || {
+        // SAFETY: the name is a NUL-terminated literal, and the handle is used only by this thread.
+        let event = match unsafe { CreateEventW(None, false, false, SHOW) } {
+            Ok(event) => event,
+            Err(e) => return tracing::warn!("opening Tiro again won't show its window: {e}"),
+        };
+        // SAFETY: the handle stays open while the loop runs.
+        while unsafe { WaitForSingleObject(event, INFINITE) } == WAIT_OBJECT_0 {
+            show();
+        }
+    });
+    if let Err(e) = spawned {
+        tracing::warn!("opening Tiro again won't show its window: {e}");
+    }
+}
+
+/// Asks the running Tiro to show its window; `false` if it can't be reached.
+pub fn show_running() -> bool {
+    // SAFETY: the name is a NUL-terminated literal, and the handle is closed once.
+    unsafe {
+        // Only the process the user just started may bring a window to the front; hand that on.
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+        let Ok(event) = OpenEventW(EVENT_MODIFY_STATE, false, SHOW) else { return false };
+        let set = SetEvent(event).is_ok();
+        let _ = CloseHandle(event);
+        set
     }
 }
 

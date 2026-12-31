@@ -91,6 +91,7 @@ The installer is written to `target\release\bundle\nsis\`. For local transcripti
 - **Microphone access** must be on in Windows Settings → Privacy & security → Microphone, including **Let desktop apps access your microphone**.
 - **Where files are:** Meetings and Local models in `%LOCALAPPDATA%\tiro-data`, settings and the OpenRouter key (`openrouter.key`, plain text) in `%APPDATA%\tiro`, the log in `%LOCALAPPDATA%\tiro-data\tiro.log`.
 - **Start at login** adds Tiro to your user's `Run` registry key.
+- **The tray icon** is often tucked behind the taskbar's **^** arrow; drag it onto the taskbar to keep it in sight. Closing the window leaves Tiro running, and opening Tiro again brings the window back.
 
 ## Set your OpenRouter API key
 

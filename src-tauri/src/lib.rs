@@ -103,7 +103,9 @@ pub fn desktop_main() {
 pub fn desktop_main() {
     log_to_file();
     let Some(_instance_lock) = single_instance::acquire() else {
-        single_instance::report_already_running();
+        if !single_instance::show_running() {
+            single_instance::report_already_running();
+        }
         return;
     };
     win::toast::register();
@@ -238,6 +240,11 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         }
         detection::spawn(app.handle().clone());
     }
+    #[cfg(windows)]
+    {
+        let handle = app.handle().clone();
+        single_instance::on_show_request(move || tray::show_window(&handle, None));
+    }
     jobs::tag_in_background(app.handle().clone());
     // Every Meeting indexed from now on is embedded again; only its changed Passages cost anything.
     let handle = app.handle().clone();
@@ -267,6 +274,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::take_tile_start,
         commands::tile_started,
         commands::stop_recording,
+        commands::recording_problem,
         commands::active_meeting,
         commands::list_meetings,
         commands::transcript,

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { live } from "./live.svelte";
   import { layout } from "./layout.svelte";
   import { onPhone } from "./platform";
@@ -9,12 +10,18 @@
   let {
     onopen,
     onback,
+    onsettings,
   }: {
     /** Opens a Meeting in the Meetings view. */
     onopen?: (meetingId: string) => void;
     /** Shows the Meetings list. */
     onback?: () => void;
+    /** Shows Settings. */
+    onsettings?: () => void;
   } = $props();
+
+  // Settings may have changed since this was last shown.
+  onMount(() => void live.checkStart());
 
   const title = $derived(live.meeting?.title ?? "No Meeting yet");
 
@@ -45,7 +52,7 @@
         <span class="icon stop" aria-hidden="true"></span>Stop<span class="long">&nbsp;&amp; summarize</span>
       </button>
     {:else}
-      <button class="record" onclick={() => live.start()} disabled={live.busy}>
+      <button class="record" onclick={() => live.start()} disabled={!live.canStart}>
         <span class="icon start" aria-hidden="true"></span>Start recording
       </button>
     {/if}
@@ -107,9 +114,15 @@
     </div>
   {/if}
 
-  {#if live.error || (live.recording && (live.screenshotsProblem || live.inputNotice)) || live.notice}
+  {#if (!live.recording && live.blocked) || live.error || (live.recording && (live.screenshotsProblem || live.inputNotice)) || live.notice}
     <div class="callouts">
-      {#if live.error}
+      {#if !live.recording && live.blocked}
+        <div class="callout problem" role="alert">
+          <span>{live.blocked}</span>
+          <button class="link" onclick={() => onsettings?.()}>Open Settings</button>
+        </div>
+      {/if}
+      {#if live.error && live.error !== live.blocked}
         <div class="callout problem" role="alert">
           <span>{live.error}</span>
           <button class="link" onclick={() => (live.error = null)}>Dismiss</button>

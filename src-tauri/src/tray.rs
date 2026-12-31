@@ -14,7 +14,11 @@ use crate::recorder::{self, AppState};
 use crate::updates;
 
 const TRAY_ID: &str = "main";
+#[cfg(not(windows))]
 const IDLE_ICON: &[u8] = include_bytes!("../icons/tray-idle.png");
+/// The app's own icon: the plain white one can't be seen on a light Windows taskbar.
+#[cfg(windows)]
+const IDLE_ICON: &[u8] = include_bytes!("../icons/64x64.png");
 const RECORDING_ICON: &[u8] = include_bytes!("../icons/tray-recording.png");
 
 pub const NAVIGATE_EVENT: &str = "navigate";

@@ -384,6 +384,8 @@ export interface InputDevice {
 
 export const api = {
   startRecording: () => invoke<Meeting>("start_recording"),
+  /** Why a Meeting can't be recorded (no API key, or no Local model); null when it can. */
+  recordingProblem: () => invoke<string | null>("recording_problem"),
   /** Why Start is about to ask for permissions, until the microphone is allowed; always null on the desktop. */
   recordingPermissionReason: () => invoke<string | null>("recording_permission_reason"),
   /** Phone only: whether the microphone was refused, so only Android Settings can allow it. */

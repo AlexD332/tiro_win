@@ -28,6 +28,7 @@ use crate::embedding::{self, EmbeddingProgress};
 use crate::recorder::{self, AppState};
 use crate::settings::{self, Applicable, Settings, Theme, Transcription};
 use crate::jobs;
+use crate::transcription;
 #[cfg(any(target_os = "linux", windows))]
 use crate::local::{self, LocalStatus};
 #[cfg(target_os = "linux")]
@@ -104,6 +105,15 @@ pub fn take_tile_start(#[allow(unused_variables)] app: AppHandle) -> bool {
 pub fn tile_started(#[allow(unused_variables)] app: AppHandle) {
     #[cfg(target_os = "android")]
     crate::android::tile_started(&app);
+}
+
+/// Why a Meeting can't be recorded right now (no API key, or the Local model isn't downloaded), or `None` when it
+/// can. The same check Start makes, so the UI can say so before Start is pressed.
+#[tauri::command]
+pub fn recording_problem() -> Option<String> {
+    let problem = transcription::transcriber(&settings::load()).err()?;
+    let mut chars = problem.chars();
+    Some(chars.next()?.to_uppercase().chain(chars).collect())
 }
 
 #[tauri::command]

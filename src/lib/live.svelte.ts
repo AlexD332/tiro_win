@@ -22,6 +22,8 @@ class LiveState {
   error = $state<string | null>(null);
   notice = $state<string | null>(null);
   busy = $state(false);
+  /** Why a Meeting can't be recorded (no API key, or no Local model): null when it can, undefined until asked. */
+  blocked = $state<string | null | undefined>(undefined);
   /** The stopped Meeting's Summary is ready to open. */
   summaryReady = $state(false);
   /** Chunks recorded and not yet transcribed (reported on the phone). */
@@ -48,7 +50,21 @@ class LiveState {
     return this.screenshots && this.screenshots.meetingId === this.meeting?.id ? this.screenshots.problem : null;
   }
 
+  /** Whether Start may be pressed. */
+  get canStart(): boolean {
+    return !this.busy && this.blocked === null;
+  }
+
+  /** Asks again whether a Meeting can be recorded. If asking fails, Start stays available and reports for itself. */
+  async checkStart() {
+    this.blocked = await api.recordingProblem().catch(() => null);
+  }
+
   async init() {
+    // A model may finish downloading or be deleted, and the key file may be edited while Tiro is in the background.
+    await listen(EVENTS.localModels, () => this.checkStart());
+    window.addEventListener("focus", () => this.checkStart());
+    void this.checkStart();
     await listen<PipelineEvent>(EVENTS.pipeline, (e) => this.onPipeline(e.payload));
     await listen<Meeting | null>(EVENTS.activeMeeting, (e) => this.onActiveMeeting(e.payload));
     await listen<JobEvent>(EVENTS.job, (e) => this.onJob(e.payload));
@@ -97,6 +113,7 @@ class LiveState {
       this.error = String(e);
     } finally {
       this.busy = false;
+      await this.checkStart();
       if (onPhone) {
         await this.checkPhone();
         // The refusal is shown with a way to Android Settings instead.

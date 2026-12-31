@@ -38,6 +38,7 @@
     openId = null,
     openAt: openPlace = null,
     onlive,
+    onsettings,
     onask,
     onreturn,
     onswitch,
@@ -58,6 +59,8 @@
     openAt?: Place | null;
     /** Shows the Live view. */
     onlive?: () => void;
+    /** Shows Settings. */
+    onsettings?: () => void;
     /** Asks the search box's text as a question, in the Ask view. */
     onask?: (question: string) => void;
     /** Where going back from `openId` leads, when not to the list (e.g. the Ask view). */
@@ -391,6 +394,9 @@
     void openId;
     refresh();
   });
+
+  // Settings may have changed since this was last shown.
+  onMount(() => void live.checkStart());
 
   onMount(() => {
     loadMic().catch(() => {});
@@ -775,7 +781,13 @@
               <span class="chip warn">Tip: headphones give the cleanest Transcript</span>
             </div>
           {/if}
-          {#if live.error}
+          {#if !live.recording && live.blocked}
+            <div class="callout problem" role="alert">
+              <span>{live.blocked}</span>
+              <button class="link" onclick={() => onsettings?.()}>Open Settings</button>
+            </div>
+          {/if}
+          {#if live.error && live.error !== live.blocked}
             <div class="callout problem" role="alert">
               <span>{live.error}</span>
               <button class="link" onclick={() => (live.error = null)}>Dismiss</button>
@@ -785,7 +797,7 @@
         {#if live.recording}
           <button class="primary go" onclick={() => onlive?.()}>Open the Live view</button>
         {:else}
-          <button class="record go" onclick={() => live.start()} disabled={live.busy}>
+          <button class="record go" onclick={() => live.start()} disabled={!live.canStart}>
             <span class="white-dot" aria-hidden="true"></span>Start recording
           </button>
         {/if}
