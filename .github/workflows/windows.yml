@@ -57,4 +57,4 @@ jobs:
           export PATH="$PATH:/c/ProgramData/chocolatey/bin"
           npm test
           npm run check
-          cargo test
+          cargo test --no-fail-fast

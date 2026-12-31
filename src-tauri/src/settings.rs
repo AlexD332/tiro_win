@@ -409,7 +409,9 @@ mod tests {
         let phone = Applicable::PHONE;
         assert!(!phone.desktop_recording && !phone.local_transcription && !phone.updates && !phone.appearance);
         let desktop = Applicable::DESKTOP;
-        assert!(desktop.desktop_recording && desktop.local_transcription && desktop.updates && desktop.appearance);
+        assert!(desktop.desktop_recording && desktop.local_transcription && desktop.appearance);
+        // There are no Windows releases to update from.
+        assert_eq!(desktop.updates, !cfg!(windows));
     }
 
     #[test]
